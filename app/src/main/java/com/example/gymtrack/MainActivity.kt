@@ -2,19 +2,31 @@ package com.example.gymtrack
 
 import android.content.Context
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,7 +34,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,9 +48,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -60,8 +75,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -70,11 +91,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.gymtrack.ui.theme.GymTrackTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -82,9 +106,16 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.max
 
 private const val APP_DEFINITION =
     "A personalized gym trainer and fitness tracking application that recommends workouts, tracks progress, monitors health conditions, and guides users with interactive media and AI assistance."
+
+private val GymRed = Color(0xFF7A7CFF)
+private val GymOrange = Color(0xFFFF8A65)
+private val GymAmber = Color(0xFF36D6C0)
+private val GymSteel = Color(0xFF56A8FF)
+private val GymSuccess = Color(0xFF2AC7A8)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -127,6 +158,8 @@ fun GymTrackApp() {
     var assistantResponse by rememberSaveable {
         mutableStateOf("Ask the AI Gym Agent about your plan, pain limits, diet, or exercise form.")
     }
+    var exerciseScrollSignal by rememberSaveable { mutableIntStateOf(0) }
+    var dashboardCelebrationMessage by rememberSaveable { mutableStateOf("") }
     var aiPlan by rememberSaveable { mutableStateOf("") }
     var aiLoading by rememberSaveable { mutableStateOf(false) }
     var saveMessage by rememberSaveable { mutableStateOf("Profile changes are editable. Tap Save Profile to store them on this phone.") }
@@ -138,6 +171,13 @@ fun GymTrackApp() {
         derivedStateOf { AiGymAgent.generate(activeProfile) }
     }
     val exercise = exerciseLibrary.firstOrNull { it.name == selectedExercise } ?: exerciseLibrary.first()
+
+    LaunchedEffect(dashboardCelebrationMessage) {
+        if (dashboardCelebrationMessage.isNotBlank()) {
+            delay(3200)
+            dashboardCelebrationMessage = ""
+        }
+    }
 
     NavigationSuiteScaffold(
         navigationSuiteItems = {
@@ -160,14 +200,29 @@ fun GymTrackApp() {
                     waterGlasses = waterGlasses,
                     onWorkoutDone = {
                         val updatedWorkouts = (completedWorkouts + 1).coerceAtMost(7)
+                        if (updatedWorkouts > completedWorkouts) {
+                            dashboardCelebrationMessage = if (updatedWorkouts >= 5) {
+                                "Weekly workout goal finished. ${goalMotivationMessages.random()}"
+                            } else {
+                                "Progress made: $updatedWorkouts workout days logged. ${progressMotivationMessages.random()}"
+                            }
+                        }
                         completedWorkouts = updatedWorkouts
                         storage.saveTracking(updatedWorkouts, waterGlasses)
                     },
                     onWater = {
                         val updatedWater = (waterGlasses + 1).coerceAtMost(12)
+                        if (updatedWater > waterGlasses) {
+                            dashboardCelebrationMessage = if (updatedWater >= 8) {
+                                "Hydration goal complete for today. ${goalMotivationMessages.random()}"
+                            } else {
+                                "Nice progress: $updatedWater glasses tracked. ${progressMotivationMessages.random()}"
+                            }
+                        }
                         waterGlasses = updatedWater
                         storage.saveTracking(completedWorkouts, updatedWater)
                     },
+                    celebrationMessage = dashboardCelebrationMessage,
                     hiddenReminderIds = hiddenReminderIds,
                     onReminderDone = { id ->
                         if (!hiddenReminderIds.contains(id)) hiddenReminderIds.add(id)
@@ -190,6 +245,7 @@ fun GymTrackApp() {
                     },
                     onExerciseSelected = {
                         selectedExercise = it
+                        exerciseScrollSignal += 1
                         currentDestination = AppDestination.EXERCISES
                     },
                     modifier = Modifier.padding(innerPadding)
@@ -197,7 +253,11 @@ fun GymTrackApp() {
 
                 AppDestination.EXERCISES -> ExerciseScreen(
                     selectedExercise = exercise,
-                    onExerciseSelected = { selectedExercise = it },
+                    scrollSignal = exerciseScrollSignal,
+                    onExerciseSelected = {
+                        selectedExercise = it
+                        exerciseScrollSignal += 1
+                    },
                     modifier = Modifier.padding(innerPadding)
                 )
 
@@ -228,6 +288,7 @@ fun GymTrackApp() {
                             storage.saveProfile(activeProfile)
                             storage.saveMedicalConditions(selectedConditions)
                             saveMessage = "Saved on this phone. Recommendations and Gemini prompts can now use your profile."
+                            Toast.makeText(context, "Profile saved", Toast.LENGTH_SHORT).show()
                         } else {
                             saveMessage = "Required: ${missing.joinToString(", ")}."
                         }
@@ -313,6 +374,17 @@ private data class Recommendation(
     val dietTips: List<String>,
     val safetyWarnings: List<String>,
     val restTiming: String,
+)
+
+private data class PlanSectionData(
+    val title: String,
+    val bullets: List<String>,
+)
+
+private data class PieSlice(
+    val label: String,
+    val value: Float,
+    val color: Color,
 )
 
 private data class Exercise(
@@ -537,12 +609,17 @@ private object GeminiGymClient {
             ${profile.toPromptText()}
 
             Return these sections:
-            1. Focus areas
-            2. Weekly schedule
-            3. Recommended exercises with sets, reps, rest
-            4. Diet suggestions
-            5. Safety warnings
-            6. Exercise form tips
+            1. Focus Areas
+            2. Weekly Schedule
+            3. Recommended Exercises
+            4. Diet Suggestions
+            5. Safety Warnings
+            6. Exercise Form Tips
+
+            Formatting rules:
+            - Use each section title exactly as written above on its own line.
+            - Under each title, use short bullet points.
+            - In Recommended Exercises, include sets, reps, and rest in each bullet.
 
             Keep it short enough for a mobile screen. Include "consult a physician" warnings for risky conditions.
             """.trimIndent()
@@ -767,11 +844,23 @@ private fun DashboardScreen(
     waterGlasses: Int,
     onWorkoutDone: () -> Unit,
     onWater: () -> Unit,
+    celebrationMessage: String,
     hiddenReminderIds: List<String>,
     onReminderDone: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     AppLazyColumn(modifier) {
+        item {
+            AnimatedVisibility(visible = celebrationMessage.isNotBlank()) {
+                CelebrationBanner(
+                    message = celebrationMessage,
+                    gifName = if (
+                        celebrationMessage.contains("finished", ignoreCase = true) ||
+                        celebrationMessage.contains("complete", ignoreCase = true)
+                    ) "celebration_goal" else "progress_milestone"
+                )
+            }
+        }
         item {
             HeroHeader(
                 title = "FitTrack AI",
@@ -779,27 +868,82 @@ private fun DashboardScreen(
             )
         }
         item {
-            SectionTitle("Today")
-            StatGrid(
-                stats = listOf(
-                    "BMI" to "${oneDecimal(recommendation.bmi)} ${recommendation.bmiLabel}",
-                    "Goal" to profile.fitnessGoal,
-                    "Plan" to "${recommendation.exercises.size} exercises",
-                    "Rest" to recommendation.restTiming
-                )
+            SectionTitle("Today Overview")
+            DashboardInsightGrid(
+                bmi = "${oneDecimal(recommendation.bmi)} ${recommendation.bmiLabel}",
+                goal = profile.fitnessGoal,
+                planCount = recommendation.exercises.size,
+                restTiming = recommendation.restTiming
             )
         }
         item {
-            SectionTitle("Progress")
-            ProgressCard("Workout 5 days/week", completedWorkouts / 5f, "$completedWorkouts of 5 days")
-            ProgressCard("Water target", waterGlasses / 8f, "$waterGlasses of 8 glasses")
-            ProgressCard("Lose 5 kg", 0.32f, "1.6 kg logged")
+            RotatingQuoteCard(
+                title = "Coach Line",
+                quotes = gymMotivationQuotes + gymFunnyQuotes.take(2)
+            )
+        }
+        item {
+            SectionTitle("Performance Visuals")
+            InfoCard {
+                Text("Weekly Consistency", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                WeeklyLineChart(
+                    values = listOf(2f, 3f, 2.5f, 4f, 4.5f, completedWorkouts.toFloat(), max(2f, completedWorkouts * 0.8f)),
+                    lineColor = MaterialTheme.colorScheme.primary
+                )
+            }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = onWorkoutDone, modifier = Modifier.weight(1f)) {
-                    Text("Log Workout", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                InfoCard(modifier = Modifier.weight(1f)) {
+                    Text("Workout Goal", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    DonutProgressChart(
+                        progress = completedWorkouts / 5f,
+                        centerText = "${completedWorkouts.coerceAtMost(5)}/5",
+                        accent = GymRed
+                    )
                 }
+                InfoCard(modifier = Modifier.weight(1f)) {
+                    Text("Hydration Goal", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    DonutProgressChart(
+                        progress = waterGlasses / 8f,
+                        centerText = "${waterGlasses.coerceAtMost(8)}/8",
+                        accent = GymSuccess
+                    )
+                }
+            }
+        }
+        item {
+            InfoCard {
+                Text("Training Mix", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PieMixChart(
+                        slices = listOf(
+                            PieSlice("Strength", 42f, GymRed),
+                            PieSlice("Cardio", 33f, GymSuccess),
+                            PieSlice("Mobility", 25f, GymAmber)
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LegendDot("Strength focus", GymRed)
+                        LegendDot("Cardio endurance", GymSuccess)
+                        LegendDot("Mobility recovery", GymAmber)
+                    }
+                }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                AnimatedPrimaryButton(
+                    text = "Log Workout",
+                    onClick = onWorkoutDone,
+                    modifier = Modifier.weight(1f),
+                    pulse = true
+                )
                 OutlinedButton(onClick = onWater, modifier = Modifier.weight(1f)) {
                     Text("Add Water", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -825,37 +969,58 @@ private fun PlanScreen(
     AppLazyColumn(modifier) {
         if (!profileReady) {
             item {
-                HeroHeader(
-                    title = "Set Profile First",
-                    subtitle = "Recommendations need required fields: name, age, gender, height, and weight."
+                ScreenBanner(
+                    title = "Plan Studio Locked",
+                    subtitle = "Complete required profile fields to unlock your personalized weekly blueprint."
                 )
             }
         } else {
             item {
-                SectionTitle("Smart Recommendation")
-                InfoCard {
-                    Text("BMI: ${oneDecimal(recommendation.bmi)} (${recommendation.bmiLabel})", style = MaterialTheme.typography.titleMedium)
-                    Text("Suggested direction: ${recommendation.bmiSuggestion}")
+                ScreenBanner(
+                    title = "Plan Studio",
+                    subtitle = "Adaptive workout planning inspired by modern coaching apps."
+                )
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    PlanMetricCard(
+                        title = "BMI",
+                        value = "${oneDecimal(recommendation.bmi)} (${recommendation.bmiLabel})",
+                        accent = GymRed,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PlanMetricCard(
+                        title = "Direction",
+                        value = recommendation.bmiSuggestion,
+                        accent = GymOrange,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
             item {
-                Button(onClick = onGenerateAiPlan, modifier = Modifier.fillMaxWidth(), enabled = !aiLoading) {
-                    Text(if (aiLoading) "Asking Gemini..." else "Generate Gemini AI Plan")
-                }
+                RotatingQuoteCard(
+                    title = "Plan Motivation",
+                    quotes = gymMotivationQuotes
+                )
+            }
+            item {
+                AnimatedPrimaryButton(
+                    text = if (aiLoading) "Asking Gemini..." else "Generate Gemini AI Plan",
+                    onClick = onGenerateAiPlan,
+                    enabled = !aiLoading,
+                    pulse = !aiLoading
+                )
             }
             if (aiPlan.isNotBlank()) {
                 item {
-                    InfoCard(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-                        Text("Gemini AI Plan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(aiPlan, color = MaterialTheme.colorScheme.onTertiaryContainer)
-                    }
+                    GeminiPlanSectionList(aiPlan)
                 }
             }
-            item { ChipSection("Focus Areas", recommendation.focusAreas) }
-            item { ChipSection("Weekly Schedule", recommendation.weeklySchedule) }
-            item { ChipSection("Diet Suggestions", recommendation.dietTips) }
+            item { BulletCardSection("Focus Areas", recommendation.focusAreas, accent = GymRed) }
+            item { WeeklyScheduleTable(recommendation.weeklySchedule) }
+            item { BulletCardSection("Diet Suggestions", recommendation.dietTips, accent = GymSuccess) }
             if (recommendation.safetyWarnings.isNotEmpty()) {
-                item { ChipSection("Safety Warnings", recommendation.safetyWarnings, warning = true) }
+                item { BulletCardSection("Safety Warnings", recommendation.safetyWarnings, accent = GymOrange, warning = true) }
             }
             item { SectionTitle("Recommended Exercises") }
             items(recommendation.exercises) { exercise ->
@@ -868,60 +1033,105 @@ private fun PlanScreen(
 @Composable
 private fun ExerciseScreen(
     selectedExercise: Exercise,
+    scrollSignal: Int,
     onExerciseSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var remainingSeconds by rememberSaveable(selectedExercise.name) { mutableIntStateOf(40) }
     var timerRunning by rememberSaveable(selectedExercise.name) { mutableStateOf(false) }
+    var timerDoneMessage by rememberSaveable(selectedExercise.name) { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    val detailsItemIndex = 3
 
     LaunchedEffect(timerRunning, remainingSeconds, selectedExercise.name) {
         if (timerRunning && remainingSeconds > 0) {
             kotlinx.coroutines.delay(1000)
             remainingSeconds -= 1
         }
-        if (remainingSeconds == 0) timerRunning = false
+        if (remainingSeconds == 0) {
+            timerRunning = false
+            timerDoneMessage = "Timer complete for ${selectedExercise.name}. ${timerMotivationMessages.random()}"
+        }
     }
 
-    AppLazyColumn(modifier) {
+    LaunchedEffect(scrollSignal) {
+        if (scrollSignal > 0) {
+            listState.animateScrollToItem(detailsItemIndex)
+        }
+    }
+    LaunchedEffect(timerDoneMessage) {
+        if (timerDoneMessage.isNotBlank()) {
+            delay(3200)
+            timerDoneMessage = ""
+        }
+    }
+
+    AppLazyColumn(modifier = modifier, state = listState) {
+        item {
+            ScreenBanner(
+                title = "Exercise Lab",
+                subtitle = "Tap, learn form, and train with timer guidance."
+            )
+        }
+        item {
+            RotatingQuoteCard(
+                title = "Gym Humor Break",
+                quotes = gymFunnyQuotes
+            )
+        }
         item {
             SectionTitle("Exercise Library")
-            ChipColumn(exerciseLibrary) { exercise ->
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    FilterChip(
-                        selected = selectedExercise.name == exercise.name,
-                        onClick = { onExerciseSelected(exercise.name) },
-                        label = { Text(exercise.name) }
-                    )
-                }
-            }
+            ExerciseSelectionGrid(
+                items = exerciseLibrary,
+                selectedName = selectedExercise.name,
+                onExerciseSelected = onExerciseSelected
+            )
         }
         item {
             MediaPreview(selectedExercise)
         }
         item {
-            InfoCard {
+            InfoCard(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f))) {
                 Text(selectedExercise.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("${selectedExercise.muscle} • ${selectedExercise.difficulty} • ${selectedExercise.calories} cal/session")
-                Text("Equipment: ${selectedExercise.equipment}")
-                Text("Image file: ${selectedExercise.imageFileName}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    TagPill(selectedExercise.muscle, Color(0xFF243A6B), Color(0xFFAED0FF))
+                    TagPill(selectedExercise.difficulty, Color(0xFF4A2E43), Color(0xFFFFB9E2))
+                    TagPill("${selectedExercise.calories} cal", Color(0xFF1E4B44), Color(0xFFB8F8E4))
+                }
+                Text("Equipment: ${selectedExercise.equipment}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        item { NumberedSection("Proper Form", selectedExercise.instructions) }
-        item { ChipSection("Common Mistakes", selectedExercise.mistakes, warning = true) }
+        item { BulletCardSection("Proper Form", selectedExercise.instructions, accent = GymSteel) }
+        item { BulletCardSection("Common Mistakes", selectedExercise.mistakes, accent = GymOrange, warning = true) }
         item {
             InfoCard(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                 Text("Workout Timer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text("Work: $remainingSeconds sec  |  Rest: 20 sec  |  Sets: 3")
-                LinearProgressIndicator(progress = { remainingSeconds / 40f }, modifier = Modifier.fillMaxWidth())
+                DonutProgressChart(
+                    progress = (40 - remainingSeconds) / 40f,
+                    centerText = "${remainingSeconds}s",
+                    accent = GymRed
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button(onClick = { timerRunning = !timerRunning }, modifier = Modifier.weight(1f)) {
-                        Text(if (timerRunning) "Pause" else "Start")
-                    }
+                    AnimatedPrimaryButton(
+                        text = if (timerRunning) "Pause" else "Start",
+                        onClick = { timerRunning = !timerRunning },
+                        modifier = Modifier.weight(1f),
+                        pulse = !timerRunning
+                    )
                     OutlinedButton(onClick = {
                         timerRunning = false
                         remainingSeconds = 40
+                        timerDoneMessage = ""
                     }, modifier = Modifier.weight(1f)) {
                         Text("Reset")
+                    }
+                }
+                AnimatedVisibility(visible = timerDoneMessage.isNotBlank()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GifAsset(gifName = "timer_done", contentDescription = timerDoneMessage)
+                        Text(timerDoneMessage, color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -981,40 +1191,82 @@ private fun ProfileScreen(
     onResetTracking: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val completion = remember(profile) {
+        val fields = listOf(
+            profile.name.isNotBlank(),
+            profile.age.isNotBlank(),
+            profile.gender.isNotBlank(),
+            profile.heightCm.isNotBlank(),
+            profile.weightKg.isNotBlank(),
+            profile.fitnessGoal.isNotBlank(),
+            profile.activityLevel.isNotBlank()
+        )
+        fields.count { it } / fields.size.toFloat()
+    }
+
     AppLazyColumn(modifier) {
         item {
-            SectionTitle("Profile Setup")
-            Text(
-                "These inputs personalize the workout plan and safety layer.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            ScreenBanner(
+                title = "Athlete Profile",
+                subtitle = "Set your baseline once. Get smarter plans every week."
             )
-            Text(saveMessage, color = MaterialTheme.colorScheme.primary)
+        }
+        item {
+            RotatingQuoteCard(
+                title = "Mindset",
+                quotes = gymMotivationQuotes
+            )
+        }
+        item {
+            InfoCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(modifier = Modifier.size(88.dp)) {
+                        DonutProgressChart(
+                            progress = completion,
+                            centerText = "${(completion * 100).roundToInt()}%",
+                            accent = GymRed,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Profile Completion", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("Small setup, big coaching impact.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(saveMessage, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
         }
         item {
             FormCard {
+                Text("Core Details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 ProfileField("Name *", profile.name) { onProfileChange(profile.copy(name = it)) }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                     ProfileField("Age *", profile.age, Modifier.weight(1f), KeyboardType.Number) { onProfileChange(profile.copy(age = it.filter(Char::isDigit))) }
                     ProfileField("Height cm *", profile.heightCm, Modifier.weight(1f), KeyboardType.Number) { onProfileChange(profile.copy(heightCm = it.filter { char -> char.isDigit() || char == '.' })) }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                     ProfileField("Weight kg *", profile.weightKg, Modifier.weight(1f), KeyboardType.Number) { onProfileChange(profile.copy(weightKg = it.filter { char -> char.isDigit() || char == '.' })) }
                     ProfileField("Workout min", profile.workoutMinutes, Modifier.weight(1f), KeyboardType.Number) { onProfileChange(profile.copy(workoutMinutes = it.filter(Char::isDigit))) }
                 }
-                SelectableChips("Gender *", listOf("Male", "Female", "Other"), profile.gender) {
+                DropdownSelectionField("Gender *", listOf("Male", "Female", "Other"), profile.gender) {
                     onProfileChange(profile.copy(gender = it))
                 }
-                SelectableChips("Experience", listOf("Beginner", "Intermediate", "Advanced"), profile.experienceLevel) {
+                DropdownSelectionField("Experience", listOf("Beginner", "Intermediate", "Advanced"), profile.experienceLevel) {
                     onProfileChange(profile.copy(experienceLevel = it))
                 }
-                SelectableChips("Goal", goals, profile.fitnessGoal) {
+                DropdownSelectionField("Goal", goals, profile.fitnessGoal) {
                     onProfileChange(profile.copy(fitnessGoal = it))
                 }
             }
         }
         item {
             FormCard {
-                SelectableChips("Activity level", listOf("Low", "Moderate", "Active", "Athlete"), profile.activityLevel) {
+                Text("Lifestyle", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                DropdownSelectionField("Activity level", listOf("Low", "Moderate", "Active", "Athlete"), profile.activityLevel) {
                     onProfileChange(profile.copy(activityLevel = it))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1026,7 +1278,7 @@ private fun ProfileScreen(
                     ToggleChip("Alcohol", profile.alcohol) { onProfileChange(profile.copy(alcohol = !profile.alcohol)) }
                     ToggleChip("Sitting job", profile.sittingJob) { onProfileChange(profile.copy(sittingJob = !profile.sittingJob)) }
                 }
-                SelectableChips("Stress", listOf("Low", "Medium", "High"), profile.stressLevel) {
+                DropdownSelectionField("Stress", listOf("Low", "Medium", "High"), profile.stressLevel) {
                     onProfileChange(profile.copy(stressLevel = it))
                 }
             }
@@ -1034,16 +1286,20 @@ private fun ProfileScreen(
         item {
             FormCard {
                 Text("Medical Conditions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                ChipColumn(medicalConditions) { condition ->
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        val selected = selectedConditions.contains(condition)
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                if (selected) selectedConditions.remove(condition) else selectedConditions.add(condition)
-                            },
-                            label = { Text(condition) }
-                        )
+                medicalConditions.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        row.forEach { condition ->
+                            val selected = selectedConditions.contains(condition)
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    if (selected) selectedConditions.remove(condition) else selectedConditions.add(condition)
+                                },
+                                label = { Text(condition) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -1056,7 +1312,7 @@ private fun ProfileScreen(
                     ProfileField("Waist size", profile.waistSize, Modifier.weight(1f)) { onProfileChange(profile.copy(waistSize = it)) }
                 }
                 ProfileField("Daily calorie intake", profile.dailyCalories) { onProfileChange(profile.copy(dailyCalories = it)) }
-                SelectableChips("Gym equipment", listOf("None", "Dumbbells", "Treadmill", "Full gym"), profile.equipment) {
+                DropdownSelectionField("Gym equipment", listOf("None", "Dumbbells", "Treadmill", "Full gym"), profile.equipment) {
                     onProfileChange(profile.copy(equipment = it))
                 }
             }
@@ -1077,18 +1333,34 @@ private fun ProfileScreen(
 @Composable
 private fun AppLazyColumn(
     modifier: Modifier = Modifier,
+    state: LazyListState? = null,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
+    val listState = state ?: rememberLazyListState()
+    val gradientFlow = rememberInfiniteTransition(label = "background-motion")
+    val offset by gradientFlow.animateFloat(
+        initialValue = 80f,
+        targetValue = 1100f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 15000, easing = LinearEasing)
+        ),
+        label = "gradient-offset"
+    )
+
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFFEFFCF8),
-                        Color(0xFFF8FAFC),
-                        Color(0xFFE0F2FE)
-                    )
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF0A1120),
+                        Color(0xFF121D34),
+                        Color(0xFF1A2340),
+                        Color(0xFF101A2D)
+                    ),
+                    start = Offset(0f, offset),
+                    end = Offset(offset, offset + 900f)
                 )
             ),
         contentPadding = PaddingValues(20.dp),
@@ -1099,13 +1371,19 @@ private fun AppLazyColumn(
 
 @Composable
 private fun HeroHeader(title: String, subtitle: String) {
+    val pulse = rememberInfiniteTransition(label = "hero-pulse").animateFloat(
+        initialValue = 0.95f,
+        targetValue = 1.05f,
+        animationSpec = infiniteRepeatable(animation = tween(2400, easing = LinearEasing)),
+        label = "hero-logo-pulse"
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
             .background(
                 Brush.linearGradient(
-                    listOf(Color(0xFF0F766E), Color(0xFF1D4ED8), Color(0xFF111827))
+                    listOf(Color(0xFF2B2F8F), Color(0xFF3D52C9), Color(0xFF2AA6C7), Color(0xFF2AC7A8))
                 )
             )
             .padding(22.dp)
@@ -1114,7 +1392,12 @@ private fun HeroHeader(title: String, subtitle: String) {
             Surface(
                 color = Color.White.copy(alpha = 0.18f),
                 shape = CircleShape,
-                modifier = Modifier.size(52.dp)
+                modifier = Modifier
+                    .size(52.dp)
+                    .graphicsLayer {
+                        scaleX = pulse.value
+                        scaleY = pulse.value
+                    }
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text("FT", color = Color.White, fontWeight = FontWeight.Bold)
@@ -1127,8 +1410,130 @@ private fun HeroHeader(title: String, subtitle: String) {
 }
 
 @Composable
+private fun ScreenBanner(title: String, subtitle: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF1B2452), Color(0xFF263C8A), Color(0xFF2E6DA7))
+                )
+            )
+            .padding(18.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = Color.White.copy(alpha = 0.86f))
+        }
+    }
+}
+
+@Composable
+private fun PlanMetricCard(
+    title: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    InfoCard(
+        modifier = modifier.height(120.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f))
+    ) {
+        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(6.dp))
+        Text(value, fontWeight = FontWeight.Bold, maxLines = 3)
+        Spacer(Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(99.dp))
+                .background(accent.copy(alpha = 0.24f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.72f)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(accent)
+            )
+        }
+    }
+}
+
+@Composable
+private fun BulletCardSection(
+    title: String,
+    values: List<String>,
+    accent: Color,
+    warning: Boolean = false,
+) {
+    InfoCard(
+        colors = CardDefaults.cardColors(
+            containerColor = if (warning) Color(0xFF3A1E2B) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f)
+        )
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        values.forEach { value ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                )
+                Text(value, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TagPill(label: String, container: Color, textColor: Color) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(container)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+        Text(label, color = textColor, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun AnimatedPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    pulse: Boolean = false,
+) {
+    val pulseAnim = rememberInfiniteTransition(label = "btn-pulse").animateFloat(
+        initialValue = 1f,
+        targetValue = if (pulse) 1.03f else 1f,
+        animationSpec = infiniteRepeatable(animation = tween(900, easing = LinearEasing)),
+        label = "btn-scale"
+    )
+
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = pulseAnim.value
+                scaleY = pulseAnim.value
+            }
+    ) {
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
 private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
 }
 
 @Composable
@@ -1137,8 +1542,19 @@ private fun InfoCard(
     colors: CardColors = CardDefaults.cardColors(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    var shouldAnimate by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shouldAnimate = true }
+    val alpha by animateFloatAsState(
+        targetValue = if (shouldAnimate) 1f else 0.85f,
+        animationSpec = tween(durationMillis = 450),
+        label = "card-entry-alpha"
+    )
+
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize()
+            .graphicsLayer { this.alpha = alpha },
         colors = colors,
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
         shape = RoundedCornerShape(18.dp)
@@ -1155,32 +1571,231 @@ private fun FormCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun StatGrid(stats: List<Pair<String, String>>) {
+private fun DashboardInsightGrid(
+    bmi: String,
+    goal: String,
+    planCount: Int,
+    restTiming: String,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        stats.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                row.forEach { stat ->
-                    InfoCard(modifier = Modifier.weight(1f)) {
-                        Text(stat.first, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-                        Text(stat.second, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2)
-                    }
-                }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            InsightTile(title = "BMI Status", value = bmi, accent = GymRed, modifier = Modifier.weight(1f))
+            InsightTile(title = "Primary Goal", value = goal, accent = GymSuccess, modifier = Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            InsightTile(title = "Exercises", value = "$planCount in plan", accent = GymAmber, modifier = Modifier.weight(1f))
+            InsightTile(title = "Rest Window", value = restTiming, accent = GymSteel, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun InsightTile(
+    title: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    InfoCard(
+        modifier = modifier.height(116.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f))
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(14.dp)
+                    .clip(CircleShape)
+                    .background(accent)
+            )
+        }
+        Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2)
+    }
+}
+
+@Composable
+private fun WeeklyLineChart(values: List<Float>, lineColor: Color) {
+    val animatedScale by animateFloatAsState(
+        targetValue = 1f,
+        animationSpec = tween(900),
+        label = "weekly-chart-reveal"
+    )
+    val maxValue = values.maxOrNull()?.coerceAtLeast(1f) ?: 1f
+    val minValue = values.minOrNull() ?: 0f
+    val range = (maxValue - minValue).coerceAtLeast(1f)
+    val guideColor = MaterialTheme.colorScheme.outlineVariant
+    val pointFill = MaterialTheme.colorScheme.surface
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(170.dp)
+    ) {
+        val leftPad = 20.dp.toPx()
+        val rightPad = 12.dp.toPx()
+        val topPad = 18.dp.toPx()
+        val bottomPad = 26.dp.toPx()
+        val chartWidth = size.width - leftPad - rightPad
+        val chartHeight = size.height - topPad - bottomPad
+
+        (0..3).forEach { index ->
+            val y = topPad + chartHeight * (index / 3f)
+            drawLine(
+                color = guideColor,
+                start = Offset(leftPad, y),
+                end = Offset(size.width - rightPad, y),
+                strokeWidth = 1.2.dp.toPx()
+            )
+        }
+
+        val points = values.mapIndexed { index, value ->
+            val x = leftPad + (chartWidth * index / (values.lastIndex.coerceAtLeast(1)))
+            val normalized = (value - minValue) / range
+            val y = topPad + chartHeight * (1f - normalized * animatedScale)
+            Offset(x, y)
+        }
+
+        if (points.size > 1) {
+            val path = Path().apply {
+                moveTo(points.first().x, points.first().y)
+                points.drop(1).forEach { lineTo(it.x, it.y) }
+            }
+            drawPath(
+                path = path,
+                color = lineColor,
+                style = Stroke(width = 3.4.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+
+        points.forEach { point ->
+            drawCircle(color = pointFill, radius = 6.dp.toPx(), center = point)
+            drawCircle(color = lineColor, radius = 4.dp.toPx(), center = point)
+        }
+    }
+}
+
+@Composable
+private fun DonutProgressChart(
+    progress: Float,
+    centerText: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(800),
+        label = "donut-progress"
+    )
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(1f),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val stroke = maxWidth.toPx() * 0.13f
+            val diameter = size.minDimension - stroke
+            val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
+            val arcSize = Size(diameter, diameter)
+
+            drawArc(
+                color = accent.copy(alpha = 0.18f),
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+
+            drawArc(
+                color = accent,
+                startAngle = -90f,
+                sweepAngle = 360f * animatedProgress,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(centerText, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("${(animatedProgress * 100).roundToInt()}%", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun RotatingQuoteCard(title: String, quotes: List<String>) {
+    var quoteIndex by rememberSaveable(title) { mutableIntStateOf(0) }
+    LaunchedEffect(title, quotes) {
+        while (true) {
+            delay(3200)
+            if (quotes.isNotEmpty()) {
+                quoteIndex = (quoteIndex + 1) % quotes.size
+            }
+        }
+    }
+
+    InfoCard(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f))) {
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+        if (quotes.isNotEmpty()) {
+            Crossfade(targetState = quoteIndex, label = "quote-rotate") { index ->
+                Text("\"${quotes[index]}\"", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             }
         }
     }
 }
 
 @Composable
-private fun ProgressCard(title: String, progress: Float, detail: String) {
-    val animatedProgress by animateFloatAsState(targetValue = progress.coerceIn(0f, 1f), label = "progress")
-    InfoCard {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(title, fontWeight = FontWeight.SemiBold)
-            Text("${(animatedProgress * 100).roundToInt()}%")
+private fun PieMixChart(
+    slices: List<PieSlice>,
+    modifier: Modifier = Modifier,
+) {
+    val total = slices.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(1f)
+    val animatedFill by animateFloatAsState(targetValue = 1f, animationSpec = tween(900), label = "pie-fill")
+    val holeColor = MaterialTheme.colorScheme.surface
+
+    Canvas(
+        modifier = modifier
+            .aspectRatio(1f)
+            .padding(6.dp)
+    ) {
+        var startAngle = -90f
+        slices.forEach { slice ->
+            val sweep = 360f * (slice.value / total) * animatedFill
+            drawArc(
+                color = slice.color,
+                startAngle = startAngle,
+                sweepAngle = sweep,
+                useCenter = true
+            )
+            startAngle += 360f * (slice.value / total)
         }
-        LinearProgressIndicator(progress = { animatedProgress }, modifier = Modifier.fillMaxWidth())
-        Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        drawCircle(
+            color = holeColor,
+            radius = size.minDimension * 0.27f
+        )
+    }
+}
+
+@Composable
+private fun LegendDot(text: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Text(text, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -1235,6 +1850,145 @@ private fun ChipSection(title: String, values: List<String>, warning: Boolean = 
                     androidx.compose.material3.AssistChipDefaults.assistChipColors()
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun CelebrationBanner(message: String, gifName: String) {
+    InfoCard(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+        GifAsset(gifName = gifName, contentDescription = message)
+        Text(message, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        Text(
+            "Small steps build strong results. Keep going.",
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f)
+        )
+    }
+}
+
+@Composable
+private fun GifAsset(gifName: String, contentDescription: String) {
+    val context = LocalContext.current
+    val resourceId = remember(gifName) {
+        context.resources.getIdentifier(gifName, "drawable", context.packageName)
+    }
+    if (resourceId != 0) {
+        AsyncImage(
+            model = resourceId,
+            contentDescription = contentDescription,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(150.dp)
+                .clip(RoundedCornerShape(14.dp)),
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(120.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Add $gifName.gif in drawable", color = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+    }
+}
+
+@Composable
+private fun WeeklyScheduleTable(values: List<String>) {
+    SectionTitle("Weekly Schedule")
+    val rows = remember(values) { parseWeeklyScheduleRows(values) }
+    InfoCard {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text("Day", modifier = Modifier.weight(0.28f), fontWeight = FontWeight.Bold)
+            Text("Workout Plan", modifier = Modifier.weight(0.72f), fontWeight = FontWeight.Bold)
+        }
+        rows.forEachIndexed { index, row ->
+            if (index > 0) {
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant)
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Text(row.first, modifier = Modifier.weight(0.28f), fontWeight = FontWeight.SemiBold)
+                Text(row.second, modifier = Modifier.weight(0.72f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun GeminiPlanSectionList(plan: String) {
+    val sections = remember(plan) { parseGeminiPlanSections(plan) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        sections.forEach { section ->
+            InfoCard(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                Text(section.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                section.bullets.forEach { bullet ->
+                    Text("• $bullet", color = MaterialTheme.colorScheme.onTertiaryContainer)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExerciseSelectionGrid(
+    items: List<Exercise>,
+    selectedName: String,
+    onExerciseSelected: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.chunked(2).forEach { rowItems ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                rowItems.forEach { exercise ->
+                    FilterChip(
+                        selected = selectedName == exercise.name,
+                        onClick = { onExerciseSelected(exercise.name) },
+                        label = { Text(exercise.name) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DropdownSelectionField(
+    label: String,
+    options: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "$label: ${selected.ifBlank { "Select" }}",
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Start
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option) },
+                    onClick = {
+                        onSelect(option)
+                        expanded = false
+                    }
+                )
+            }
         }
     }
 }
@@ -1338,6 +2092,76 @@ private fun ToggleChip(label: String, selected: Boolean, onClick: () -> Unit) {
 
 private fun oneDecimal(value: Double): String = if (value == 0.0) "--" else String.format("%.1f", value)
 
+private fun parseWeeklyScheduleRows(values: List<String>): List<Pair<String, String>> =
+    values.mapIndexed { index, line ->
+        val parts = line.split(":", limit = 2)
+        if (parts.size == 2) parts[0].trim() to parts[1].trim() else "Day ${index + 1}" to line.trim()
+    }
+
+private val geminiPlanHeadings = listOf(
+    "Focus Areas",
+    "Weekly Schedule",
+    "Recommended Exercises",
+    "Diet Suggestions",
+    "Safety Warnings",
+    "Exercise Form Tips"
+)
+
+private fun parseGeminiPlanSections(plan: String): List<PlanSectionData> {
+    val sections = mutableListOf<PlanSectionData>()
+    var currentTitle: String? = null
+    val currentBullets = mutableListOf<String>()
+
+    fun flush() {
+        val title = currentTitle ?: return
+        sections.add(
+            PlanSectionData(
+                title = title,
+                bullets = currentBullets.map { it.trim() }.filter { it.isNotBlank() }
+            )
+        )
+        currentBullets.clear()
+    }
+
+    plan.lineSequence().forEach { rawLine ->
+        val line = rawLine.trim()
+        if (line.isBlank()) return@forEach
+
+        val normalized = line
+            .replace(Regex("^\\d+[.)]\\s*"), "")
+            .removeSuffix(":")
+            .trim()
+
+        val heading = geminiPlanHeadings.firstOrNull { it.equals(normalized, ignoreCase = true) }
+        if (heading != null) {
+            flush()
+            currentTitle = heading
+        } else {
+            val bullet = line
+                .replace(Regex("^[-*•]\\s*"), "")
+                .replace(Regex("^\\d+[.)]\\s*"), "")
+                .trim()
+            currentBullets.add(bullet)
+        }
+    }
+    flush()
+
+    if (sections.isNotEmpty()) return sections
+
+    val fallbackBullets = plan
+        .lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .map {
+            it.replace(Regex("^[-*•]\\s*"), "")
+                .replace(Regex("^\\d+[.)]\\s*"), "")
+                .trim()
+        }
+        .toList()
+
+    return listOf(PlanSectionData("Gemini Plan", fallbackBullets))
+}
+
 private val goals = listOf(
     "Weight loss",
     "Fat burning",
@@ -1359,6 +2183,38 @@ private val medicalConditions = listOf(
     "Asthma",
     "Obesity",
     "Arthritis"
+)
+
+private val progressMotivationMessages = listOf(
+    "Your body loves consistency more than intensity.",
+    "You are building a healthier routine one check-in at a time.",
+    "Today’s effort is tomorrow’s strength."
+)
+
+private val goalMotivationMessages = listOf(
+    "You finished strong and your discipline is showing.",
+    "Healthy habits are becoming your identity.",
+    "You just gave your future self a great gift."
+)
+
+private val timerMotivationMessages = listOf(
+    "Clean reps and steady breathing always win.",
+    "Form first, speed second. You nailed it.",
+    "Strong work. Recover, hydrate, and go again."
+)
+
+private val gymMotivationQuotes = listOf(
+    "Discipline is heavy, regret is heavier.",
+    "A strong body is built on ordinary days done well.",
+    "You do not need perfect workouts, only repeated ones.",
+    "Progress is quiet until one day everyone notices."
+)
+
+private val gymFunnyQuotes = listOf(
+    "I lift because adulting has no cheat codes.",
+    "Burpees are proof that names can be misleading.",
+    "Sweat is just your body high-fiving itself.",
+    "My cardio is chasing the shaker bottle I dropped."
 )
 
 @Preview(showBackground = true)

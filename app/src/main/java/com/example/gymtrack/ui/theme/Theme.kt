@@ -12,32 +12,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Teal80,
-    secondary = Blue80,
-    tertiary = Coral80
+    primary = androidx.compose.ui.graphics.Color(0xFF7A7CFF),
+    onPrimary = androidx.compose.ui.graphics.Color(0xFF12143A),
+    secondary = androidx.compose.ui.graphics.Color(0xFF36D6C0),
+    tertiary = androidx.compose.ui.graphics.Color(0xFFFF8A65),
+    background = androidx.compose.ui.graphics.Color(0xFF090F1D),
+    surface = androidx.compose.ui.graphics.Color(0xFF111A2E),
+    surfaceVariant = androidx.compose.ui.graphics.Color(0xFF17243A)
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = Teal40,
-    secondary = Blue40,
-    tertiary = Coral40
-
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
+    primary = androidx.compose.ui.graphics.Color(0xFF5056E8),
+    secondary = androidx.compose.ui.graphics.Color(0xFF1FAE99),
+    tertiary = androidx.compose.ui.graphics.Color(0xFFFF7A59),
+    background = androidx.compose.ui.graphics.Color(0xFFF3F6FF),
+    surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
+    surfaceVariant = androidx.compose.ui.graphics.Color(0xFFEAF0FF)
 )
 
 @Composable
 fun GymTrackTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
