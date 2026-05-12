@@ -72,7 +72,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
@@ -814,6 +813,7 @@ private val exerciseLibrary = listOf(
         difficulty = "Beginner",
         calories = 90,
         equipment = "None",
+
         imageResId = R.drawable.exercise_squat,
         imageFileName = "exercise_squat.png",
         instructions = listOf("Stand with feet shoulder-width apart.", "Push hips back and bend knees.", "Keep chest lifted and stand back up through the heels."),
@@ -826,6 +826,7 @@ private val exerciseLibrary = listOf(
         difficulty = "Intermediate",
         calories = 110,
         equipment = "Dumbbell",
+
         imageResId = R.drawable.exercise_goblet_squat,
         imageFileName = "exercise_goblet_squat.png",
         instructions = listOf("Hold one dumbbell close to the chest.", "Lower under control.", "Pause, then drive up through the floor."),
@@ -838,6 +839,7 @@ private val exerciseLibrary = listOf(
         difficulty = "Beginner",
         calories = 70,
         equipment = "None",
+
         imageResId = R.drawable.exercise_push_up,
         imageFileName = "exercise_push_up.png",
         instructions = listOf("Place hands slightly wider than shoulders.", "Keep body in a straight line.", "Lower chest toward floor and press back up."),
@@ -850,6 +852,7 @@ private val exerciseLibrary = listOf(
         difficulty = "Beginner",
         calories = 80,
         equipment = "Dumbbell",
+
         imageResId = R.drawable.exercise_dumbbell_row,
         imageFileName = "exercise_dumbbell_row.png",
         instructions = listOf("Hinge at the hips with a flat back.", "Pull elbow toward your hip.", "Lower slowly and repeat."),
@@ -862,7 +865,7 @@ private val exerciseLibrary = listOf(
         difficulty = "Intermediate",
         calories = 100,
         equipment = "Bench and barbell",
-        imageResId = R.drawable.exercise_bench_press,
+        imageResId = R.drawable.exercise_bench_press_img,
         imageFileName = "exercise_bench_press.png",
         instructions = listOf("Set shoulder blades down and back.", "Lower the bar under control.", "Press up without bouncing."),
         mistakes = listOf("Bouncing on the chest.", "Feet lifting from the floor."),
@@ -874,6 +877,7 @@ private val exerciseLibrary = listOf(
         difficulty = "Intermediate",
         calories = 220,
         equipment = "Jump rope",
+
         imageResId = R.drawable.exercise_jump_rope,
         imageFileName = "exercise_jump_rope.png",
         instructions = listOf("Keep jumps low and light.", "Rotate from wrists.", "Work in short intervals."),
